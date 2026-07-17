@@ -1,0 +1,87 @@
+for l in range (0,len(afmData)):
+    
+    width = 10   #width of image in um 
+    
+    ### -Loads data, calculates num.pixels and turns into data frame- ###
+    data = loadtxt("{}".format(afmData[l]), comments="#", unpack=False)
+    #print ((data))
+    ### assumes that aspect ratio is 1:1
+    pixels = data.shape[l]
+    #print(pixels)
+    
+    col = 1
+    dataL = data.tolist()
+    
+    dataL2 = list(np.concatenate(dataL))
+    print(len(dataL2))
+    for j in range (0,pixels): 
+            d = {'Col{}'.format(j): [dataL[(col*j):((col*j)+pixels)]]}
+            col += 1
+    df = pd.DataFrame(dataL)
+    
+    
+    
+    ### -Plots Current Data As 2D Image- ###
+
+    axx = np.linspace(0, pixels, 1).reshape(1, -1)
+    axy = np.linspace(0, pixels, 1).reshape(1, -1)
+    P = np.reshape(data, (pixels,pixels))
+
+    axx, axy = axx.flatten(), axy.flatten()
+
+    #plt.savefig('FigB{}.png'.format(l),format="png")
+    fig, (ax) = plt.subplots(figsize=(10,9))
+    c = ax.pcolor(P,cmap='inferno')#,)  
+    
+    fig.colorbar(c, ax=ax)
+    plt.close()
+    
+    ### -Current Thresholding- ###
+    thresholdA = 0.01E-9
+    thresholdB = 0.1E-9
+    thresholdC = 1E-9
+    thresholdD = 0.001E-9
+
+    ### Counts the number of data points exceeding current thresholds
+    countA = []
+    countB = []
+    countC = []
+    countD = []
+
+    for i in range (0,pixels):
+        for j in range (0,pixels):
+            if data[i,j] >= thresholdA:
+                countA.append(1)
+            if data[i,j] >= thresholdB:
+                countB.append(1)
+            if data[i,j] >= thresholdC:
+                countC.append(1)
+            if data[i,j] >= thresholdD:
+                countD.append(1)
+                #print(i,j)
+            
+
+
+    ### Calcs percentage active over whole image
+    activeA = (len(countA) / pixels**2) * 100
+    activeB = (len(countB) / pixels**2) * 100
+    activeC = (len(countC) / pixels**2) * 100 
+    activeD = np.round(((len(countD) / pixels**2) * 100), decimals = 1)
+
+    
+    print("{},% Above threshold:".format(afmData[l]))
+    print(activeD, "> 1 pA")
+    print(activeA, "> 10 pA")
+    print(activeB, "> 100 pA")
+    print(activeC, "> 1 nA")
+
+
+
+
+'''fig, (ax) = plt.subplots(figsize=(10, 3))
+sns.histplot((data), bins=50 , color='red',edgecolor='none') #kde=True
+plt.legend([],[], frameon=False)
+plt.yscale('log')
+plt.ylim(0, 1000)
+plt.savefig('Histogram.svg',bbox_inches='tight')
+plt.show()'''
