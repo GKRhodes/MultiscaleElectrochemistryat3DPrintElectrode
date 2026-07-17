@@ -1,0 +1,24 @@
+
+import pandas as pd
+import numpy as np
+import scipy 
+from scipy.spatial import distance
+
+
+
+
+df = pd.read_csv("particle detection.csv")
+
+# record set of coordinates to list
+coords = df[['X', 'Y']].to_numpy()
+# will save coords as nd array. each index of array contains X and Y coord as a a sub list
+
+# pairwise differences between all coords
+diff = coords[:, None, :] - coords[None, :, :]
+
+
+# calc euclidian distance
+Dist = np.sqrt(np.sum(diff**2, axis=2))
+np.fill_diagonal(Dist, "NaN")
+
+pd.DataFrame(Dist).to_csv("distance_matrix.csv")
