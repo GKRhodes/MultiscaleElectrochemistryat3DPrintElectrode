@@ -1,0 +1,377 @@
+folder = "folder"  # folder compared to where this file is
+filename = "file"  #include extention
+solution = "1 mM FcTMA, 30 mM KCl"
+rate = 0.5  #V/s
+
+rows = 20
+columns = 20
+hopDist = 1 #um 
+
+
+tdms_file = TdmsFile.read("{}/{}".format(folder,filename))
+df = tdms_file.as_dataframe()
+
+
+V1l = df.iloc[:,3]
+C1l = df.iloc[:,5]
+Lnl = df.iloc[:,9]
+dtl = df.iloc[:,12]
+Zl = df.iloc[:,2]
+
+V1 = V1l.values
+C1 = C1l.values
+dt = dtl.values
+Ln = Lnl.values
+Z = Zl.values
+
+C1smooth = savgol_filter(C1, 10, 2)
+V1smooth = savgol_filter(V1, 10, 2)
+
+fig, ax = plt.subplots()
+ax.plot(-V1smooth,-C1smooth)
+
+plotsAmount = rows*columns
+
+### works out how many data points are between the switching potentials ###
+
+Vmin = np.min(V1smooth) 
+Vmax = np.max(V1smooth)
+VminIndicesTup = (np.where(V1smooth==Vmin))
+VmaxIndicesTup = (np.where(V1smooth==Vmax))
+VminIndices = VminIndicesTup[0] ## array of all the data points which lie on the lowest turning potential
+VmaxIndices = VmaxIndicesTup[0]
+
+################################
+Z_All = []
+
+IlimAll = []
+EhalfAll = []
+E34_14All =[]
+
+CapAll = []
+active = [] 
+
+koAll=[]
+alphaAll=[]
+
+f = []
+###############################    
+
+
+#### Equation used for fitting ####
+def sigmoid(x, L, n ,xo, k, b):
+    y = ((L+(n*x))  / (1 + np.exp(-k*(x-xo))))+b
+    return (y)
+            
+
+for  i in range (0, (plotsAmount)):###########################################################################
+    
+        
+        cvRange1 = VmaxIndices[i-1] 
+        cvRange2 = VmaxIndices[i]
+        
+        ##### Records Z piezo reading####
+        if i == 0:
+            Z_All.append(0)
+            
+        else:
+            Z_All.append(np.max(Z[cvRange1:cvRange2]))
+
+        #################################
+        
+        ######### plot cv ###############   
+
+        # plots 1 CV
+        fig, ax = plt.subplots()
+        
+        ax.plot(-V1smooth[cvRange1:cvRange2], 
+                -C1smooth[cvRange1:cvRange2], linewidth = 0.5,color="black")
+        ax.ticklabel_format(useOffset=False)    
+        
+        
+        ### Highlights the first scan only on graph    
+        for x in range (cvRange1, cvRange2):    
+            if -V1smooth[x]>0.01 and -V1smooth[x]<0.85:
+                f.append(x)
+            if -V1smooth[x]>0.85:
+                break
+        
+        #ax.plot(-V1smooth[f],-C1smooth[f], linewidth = 0.5)
+        #################################
+        
+        #########Determining Limiting, half and quartile currents ###########
+        baselineR = -C1smooth[f[0:200]]
+        baseline = np.around(np.mean(baselineR), decimals=14)
+        
+        IlimR = -C1smooth[f[-400:-200]]
+        Ilim = np.around(np.mean(IlimR), decimals=14)-baseline
+        
+        
+        #ax.plot(-V1smooth[f[-400:-200]],-C1smooth[f[-400:-200]], color="blue")
+        
+        
+        Ihalf = (Ilim/2) + baseline
+        I14 = ((Ilim)/4) +baseline
+        I34 = (3*(Ilim)/4) +baseline        
+
+        IlimAll.append(Ilim)
+        
+        # activate below code to see horizontal lines where the above currents are
+        #plt.axhline(y=baseline, linewidth = 0.5,color="blue") 
+        #plt.axhline(y=Ilim+baseline, linewidth = 0.5,color="blue")
+        #plt.axhline(y=Ihalf, linewidth = 0.5,color="green") 
+        #plt.axhline(y=I14, linewidth = 0.5,color="red") 
+        #plt.axhline(y=I34, linewidth = 0.5,color="red")
+
+        ###################################################################### 
+
+        #below code will save a specific CV as csv and svg#
+        '''        if i == 399:
+            Vsave = -V1smooth[cvRange1:cvRange2] 
+            Csave = -C1smooth[cvRange1:cvRange2]
+            percAllVals = pd.DataFrame ({'data':Vsave})
+            percAllVals.to_csv('{}/CVSAVE{}.csv'.format(folder,i))
+            plt.savefig('{}/CV_CAP{}.svg'.format(folder,i),bbox_inches='tight')'''
+        ##################################################
+
+
+
+        #######################################################
+        if i >= 1:
+
+            #### Capacitance calculation ######################
+            
+            capRange = []
+            
+            for x in range (cvRange1, cvRange2):
+                if -V1smooth[x]>0.01 and -V1smooth[x]<0.1:
+                    capRange.append(abs(-C1smooth[x]))
+
+            Cap = (sum(capRange))/len(capRange)/rate      
+            CapAll.append (Cap)     
+                    
+            ###################################################
+
+                         
+            #initial guesses for curve fit
+            p0 = [Ilim,0,np.median(-V1smooth[f]),1,baseline]
+            Imax = -C1smooth[f[-1]]
+
+            if Imax > 0.65E-12: # calculates for only redox active CVS 
+
+                try: 
+                    popt, pcov = curve_fit(sigmoid, -V1smooth[f], -C1smooth[f],p0, method='lm')
+                    
+                except Exception as e:
+                    EhalfAll.append(0)
+                    E34_14All.append(0)
+                    active.append(False)
+                    koAll.append(0)
+                    alphaAll.append(0)
+
+                else:
+                    popt
+                    ax.plot(-V1smooth[f],sigmoid(-V1smooth[f],*popt), linewidth = 2)                    
+                    
+                    import csv
+                    #with open('data_{}.csv'.format(i), 'w', newline='') as csvfile:
+                    #    writer = csv.writer(csvfile, delimiter='\t')
+                    #    writer.writerow(-V1smooth[f])
+                    #    writer.writerow(sigmoid(-V1smooth[f],*popt))
+
+                    for p in range (0,len(f)):        
+                        if (np.around(sigmoid(-V1smooth[f[p]],*popt),decimals=14)) == np.around(I14,decimals=14):
+                            E14 = -V1smooth[f[p]]
+                            I14Calc = ((sigmoid(-V1smooth[f[p]],*popt)))
+                            break
+                    for p in range (0,len(f)):
+                        if (np.around(sigmoid(-V1smooth[f[p]],*popt),decimals=14)) == np.around(I34,decimals=14):
+                            E34 = -V1smooth[f[p]]
+                            I34Calc = ((sigmoid(-V1smooth[f[p]],*popt)))
+                            break                      
+                    for p in range (0,len(f)):
+                        if (np.around(sigmoid(-V1smooth[f[p]],*popt),decimals=14)) == np.around(Ihalf,decimals=14):
+                            Ehalf = -V1smooth[f[p]]
+                            IhalfCalc = ((sigmoid(-V1smooth[f[p]],*popt)))
+                            break                        
+                            
+                    #ax.plot(Ehalf,IhalfCalc, marker='o', markersize=4, color="red")
+                    #ax.plot(E14,I14Calc, marker='o', markersize=2, color="yellow")
+                    #ax.plot(E34,I34Calc, marker='o', markersize=2, color="blue")
+                    ax.ticklabel_format( useOffset=False)
+                    active.append(True)
+                    EhalfAll.append(Ehalf)
+                    Interquartile = (E34-E14)*1000
+                    E34_14All.append(Interquartile)
+
+                    #plt.suptitle('I$_l$ = {} A, E½ = {} V, E3/4-E1/4 = {} mV, C={}'.format(Ilim,np.around(Ehalf,decimals=3),(np.around(Interquartile,decimals=0)),Cap), y=-0.01)
+
+                    y = sigmoid(-V1smooth[f],*popt)-sigmoid(-V1smooth[0],*popt)
+                    x = -V1smooth[f]
+
+                    percArea = Cap/1.21E-12
+
+                    n = 1
+                    F = 96485
+                    A = (np.pi * (290*(10**(-7)))**2) * percArea   # uses tip radius cm, multiplies by percentage area
+                    c = 10**(-6) # mol/cm^3
+                    Eo = 0.33 # V
+                    ilim = max(y)
+                    f = F/ (8.314*293)
+                    m = ilim/(n*F*c*A)
+
+
+
+
+                    # variable: ko and a
+                    def fit(x, ko , a):
+                        y = (((n*F*A*c*m) * np.exp((1-a)*f*(x-Eo))) / ((m/ko)+ (np.exp(-a*f*(x-Eo))) + (np.exp(f*(1-a)*(x-Eo)))))
+                        return (y)  
+
+                    fig, ax = plt.subplots()
+                    ax.plot(x,y,label='data', color='black')
+
+                    p0 = [1]
+                    popt, pcov = curve_fit(fit, x, y, method= 'lm')
+                    popt
+                    #print(popt)
+                    ax.plot(x,fit(x,*popt),label='fit, pipette radius = 290 nm, percent area = {}'.format(percArea),linestyle='dotted')
+
+                    koAll.append(popt[0])
+                    alphaAll.append(popt[1])
+
+                    plt.legend()
+                            
+
+
+            else:
+                EhalfAll.append(0)
+                E34_14All.append(0)
+                koAll.append(0)
+                alphaAll.append(0)
+                active.append(False)
+
+            
+
+
+        else:   #for first  scan, index 0            
+            EhalfAll.append(0)
+            E34_14All.append(0)
+            active.append(False)
+            CapAll.append(0)
+            koAll.append(0)
+            alphaAll.append(0)
+
+        
+        #plot labels 
+        #plt.setp(ax, xticks=[0,0.85], xticklabels=[0,0.8], yticks=[]) 
+        ax.set(ylim=(-1.5E-12,4.5E-12), autoscale_on=False,)
+        plt.rcParams['figure.figsize'] = [4, 4]
+        plt.text(0, 3E-12, '#{}'.format(i), fontsize=12)
+
+        plt.xticks([])
+        plt.yticks([])
+        #plt.savefig('{}/{}.svg'.format(folder,i),bbox_inches='tight', pad_inches=0.0)  
+        
+        #plt.xlabel('Potential vs Ag/AgCl quasi(V)') 
+        #plt.ylabel('Current (A)')
+        
+                  
+        f=[]
+
+### Plots x and y position then colour plots limiting current
+x = np.linspace(0, columns*hopDist, hopDist).reshape(1, -1)
+y = np.linspace(0, rows*hopDist, hopDist).reshape(1, -1)
+Ilim2D = np.reshape(IlimAll, (20, 20))
+x, y = x.flatten(), y.flatten()
+   
+fig, (ax) = plt.subplots(figsize=(10,9))
+c = ax.pcolor(np.around(Ilim2D,decimals=13),cmap='inferno',vmin=5E-12, vmax=-0.01E-12)
+fig.colorbar(c, ax=ax)
+
+
+
+plt.setp(ax, xticks=[0,10], xticklabels=[0,10], yticks=[0,10], yticklabels=[0,10])
+### Title setting
+ax.set_title('Limiting Current', fontsize=20)
+plt.xlabel('x (um)', fontsize=20) 
+plt.ylabel('y (um)', fontsize=20)
+plt.savefig('{}/Ilim.svg'.format(folder),bbox_inches='tight')
+plt.show()
+
+###
+####
+###
+
+
+### Plots x and y position then colour plots Ehalf
+x = np.linspace(0, rows*hopDist, hopDist).reshape(1, -1)
+y = np.linspace(0, columns*hopDist, hopDist).reshape(1, -1)
+Ehalf2D = np.reshape(EhalfAll, (20, 20))
+  
+x, y = x.flatten(), y.flatten()
+fig, (ax) = plt.subplots(figsize=(10,9))
+c = ax.pcolor(Ehalf2D,cmap='viridis')   #adjusts colour bar vmin=0, vmax=0.4
+fig.colorbar(c, ax=ax)
+
+
+plt.setp(ax, xticks=[0,10], xticklabels=[0,10], yticks=[0,10], yticklabels=[0,10])
+### Title setting
+ax.set_title('E½')
+plt.xlabel('x (um)') 
+plt.ylabel('y (um)')
+plt.savefig('{}/E12.svg'.format(folder),bbox_inches='tight')
+plt.show()
+
+
+### Plots x and y position then colour plots Ehalf
+x = np.linspace(0, rows*hopDist, hopDist).reshape(1, -1)
+y = np.linspace(0, columns*hopDist, hopDist).reshape(1, -1)
+Ehalf2D = np.reshape((E34_14All), (20, 20))
+  
+x, y = x.flatten(), y.flatten()
+fig, (ax) = plt.subplots(figsize=(10,9))
+c = ax.pcolor(Ehalf2D,cmap='inferno', shading = 'flat')   #adjusts colour bar vmin=0, vmax=0.4
+fig.colorbar(c, ax=ax)
+
+
+plt.setp(ax, xticks=[0,10], xticklabels=[0,10], yticks=[0,10], yticklabels=[0,10])
+### Title setting
+ax.set_title('Interquartile potential /mV')
+plt.xlabel('x (um)') 
+plt.ylabel('y (um)')
+plt.savefig('{}/Interquartile.svg'.format(folder),bbox_inches='tight')
+plt.show()
+
+
+
+
+### Plots x and y position then colour plots Ehalf
+x = np.linspace(0, rows*hopDist, hopDist).reshape(1, -1)
+y = np.linspace(0, columns*hopDist, hopDist).reshape(1, -1)
+Z2D = np.reshape(Z_All, (20, 20))
+  
+x, y = x.flatten(), y.flatten()
+fig, (ax) = plt.subplots(figsize=(10,9), )
+
+c = ax.pcolor(Z2D,cmap='winter_r',vmin=12, vmax=14)   #adjusts colour bar 
+fig.colorbar(c, ax=ax)
+
+
+plt.setp(ax, xticks=[0,10], xticklabels=[0,10], yticks=[0,10], yticklabels=[0,10])
+### Title setting
+ax.set_title('E½')
+plt.xlabel('x (um)') 
+plt.ylabel('y (um)')
+plt.savefig('{}/Z.svg'.format(folder),bbox_inches='tight')
+plt.show()
+
+Values = pd.DataFrame ({
+    'col_1': E34_14All,
+    'col_2': IlimAll,
+    'col_3': EhalfAll,
+    'col_4':CapAll,
+    'col_5':koAll,
+    'col_6':alphaAll
+    })
+Values.to_csv('{}/DataNumswithkineticsandalpha.csv'.format(folder))
